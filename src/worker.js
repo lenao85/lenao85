@@ -5,6 +5,7 @@
 //  /img?u=<url photo.yupoo.com>                → proxy d'image (Yupoo bloque l'affichage hors de son site)
 //  tout le reste                               → fichiers de l'appli (dossier public/)
 
+import { handleAuth, isAuthed, lockedResponse } from "./auth.js";
 import { STORE_RE, urls, parseAlbumList, parsePageCount, parseStoreName, parseAlbum } from "./yupoo.js";
 
 const UA =
@@ -292,6 +293,9 @@ async function identify(request, env) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // verrou par code d'accès (actif dès que le secret Cloudflare ACCESS_CODE existe)
+    if (url.pathname.startsWith("/auth/")) return handleAuth(request, env, url);
+    if (!(await isAuthed(request, env))) return lockedResponse(request, url);
     try {
       if (url.pathname === "/api/identify") return await identify(request, env);
       if (url.pathname.startsWith("/api/")) return await api(url.pathname, url.searchParams);

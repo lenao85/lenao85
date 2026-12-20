@@ -10,6 +10,7 @@ const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", "
 // Imitations minimales des API Cloudflare
 globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
 const env = {
+  ACCESS_CODE: process.env.ACCESS_CODE, // code d'accès (facultatif) pour tester le verrou
   ASSETS: {
     async fetch(req) {
       let p = new URL(req.url).pathname;
@@ -32,7 +33,12 @@ http.createServer(async (req, res) => {
     catch { res.writeHead(404); res.end("{}"); }
     return;
   }
-  const r = await worker.fetch(new Request(`http://localhost:8787${req.url}`), env, { waitUntil() {} });
+  // transmet la méthode, les en-têtes (cookies) et le corps des requêtes POST
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const body = req.method === "GET" || req.method === "HEAD" ? undefined : Buffer.concat(chunks);
+  const headers = Object.fromEntries(Object.entries(req.headers).filter(([, v]) => typeof v === "string"));
+  const r = await worker.fetch(new Request(`http://localhost:8787${req.url}`, { method: req.method, headers, body }), env, { waitUntil() {} });
   res.writeHead(r.status, Object.fromEntries(r.headers));
   res.end(Buffer.from(await r.arrayBuffer()));
 }).listen(8787, () => console.log("http://localhost:8787"));

@@ -5,13 +5,16 @@
 //   out/vecs.bin   → empreintes (int8, DIM octets par album, même ordre que meta.items)
 // Les albums déjà indexés la fois précédente sont réutilisés (seuls les nouveaux sont calculés).
 //
-// Variables : BASE_URL (adresse de l'appli), MAX_PAGES (pages de 120 albums par vendeur), ONLY (vendeurs séparés par des virgules)
+// Lit Yupoo et l'index précédent DIRECTEMENT (sans passer par le serveur de l'appli, qui peut être verrouillé par code).
+// Variables : INDEX_REPO (dépôt GitHub de la release « index »), MAX_PAGES (pages de 120 albums par vendeur), ONLY (vendeurs séparés par des virgules)
 
 import fs from "node:fs/promises";
 import vm from "node:vm";
 import { AutoProcessor, AutoModel, RawImage } from "@huggingface/transformers";
+import { urls, parseAlbumList, parsePageCount } from "../src/yupoo.js";
 
-const BASE = (process.env.BASE_URL || "https://lenao85.lenaodossantos85.workers.dev").replace(/\/$/, "");
+const REPO = process.env.INDEX_REPO || process.env.GITHUB_REPOSITORY || "lenao85/lenao85";
+const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 const MAX_PAGES = +(process.env.MAX_PAGES || 15);
 const MODEL = "Xenova/dinov2-small"; // doit être le même que dans public/app.js
 const DIM = 384;
@@ -27,7 +30,7 @@ async function get(url, type = "json", headers = {}) {
       const r = await fetch(url, { headers });
       if (r.status === 429 && i < 6) { await sleep(2000 * 2 ** i); continue; }
       if (!r.ok) throw new Error(`${r.status}`);
-      return type === "json" ? await r.json() : Buffer.from(await r.arrayBuffer());
+      return type === "json" ? await r.json() : type === "text" ? await r.text() : Buffer.from(await r.arrayBuffer());
     } catch (e) {
       if (i >= 3 || /^4\d\d$/.test(e.message)) throw e;
       await sleep(1500 * (i + 1));
@@ -45,8 +48,9 @@ async function loadStores() {
 
 async function loadPrevious() {
   try {
-    const meta = await get(`${BASE}/index/meta.json`);
-    const vecs = await get(`${BASE}/index/vecs.bin`, "bin");
+    const rel = `https://github.com/${REPO}/releases/download/index`;
+    const meta = await get(`${rel}/meta.json`);
+    const vecs = await get(`${rel}/vecs.bin`, "bin");
     if (meta.model !== MODEL || meta.dim !== DIM || vecs.length !== meta.items.length * DIM) throw new Error("format différent");
     const map = new Map();
     meta.items.forEach((it, i) => map.set(`${meta.stores[it[0]]}:${it[1]}`, { it, vec: vecs.subarray(i * DIM, (i + 1) * DIM), store: meta.stores[it[0]] }));
@@ -61,9 +65,10 @@ async function loadPrevious() {
 async function listStore(s) {
   const albums = [];
   for (let p = 1; p <= MAX_PAGES; p++) {
-    const d = await get(`${BASE}/api/albums?s=${s}&p=${p}`);
-    albums.push(...d.albums.filter((a) => a.cover));
-    if (p >= d.pages) break;
+    const html = await get(urls.albums(s, p), "text", { "user-agent": UA, referer: `https://${s}.x.yupoo.com/`, "accept-language": "fr-FR,fr;q=0.9,en;q=0.8" });
+    if (!/x\.yupoo\.com|photo\.yupoo\.com/.test(html)) throw new Error("page Yupoo inattendue");
+    albums.push(...parseAlbumList(html).filter((a) => a.cover));
+    if (p >= parsePageCount(html)) break;
     await sleep(400);
   }
   return albums;
@@ -116,9 +121,8 @@ for (const [si, s] of stores.entries()) {
     while (k < todo.length) {
       const i = k++;
       const u = todo[i].a.cover;
-      // directement chez Yupoo (avec le bon Referer), sinon via le serveur de l'appli
-      try { imgs[i] = await get(u, "bin", { referer: `https://${s}.x.yupoo.com/` }); }
-      catch { try { imgs[i] = await get(`${BASE}/img?u=${encodeURIComponent(u)}`, "bin"); } catch { imgs[i] = null; } }
+      // directement chez Yupoo, avec le bon Referer
+      try { imgs[i] = await get(u, "bin", { referer: `https://${s}.x.yupoo.com/`, "user-agent": UA }); } catch { imgs[i] = null; }
     }
   }));
   for (const [i, { a, cover }] of todo.entries()) {

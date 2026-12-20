@@ -7,7 +7,7 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const img = (u) => (u ? `/img?u=${encodeURIComponent(u)}` : "");
   const yupoo = (s) => `https://${s}.x.yupoo.com`;
-  const APP_VERSION = "4.0";
+  const APP_VERSION = "4.1";
 
   // ---------- Stockage local ----------
   const store = {
@@ -1509,7 +1509,8 @@
         <div class="row-item static"><span>${esc(t("indexUpdated"))}</span><small id="idxDate">…</small></div>
         <div class="row-item static"><span>${esc(t("indexAlbums"))}</span><small id="idxCount">…</small></div>
         <div class="row-item static"><span>${esc(t("version"))}</span><small>${APP_VERSION}</small></div>
-      </div>`;
+      </div>
+      <button class="btn ghost block" id="lockBtn" style="margin-top:18px">🔒 ${esc(t("lockApp"))}</button>`;
     view.querySelectorAll("[data-theme]").forEach((b) => (b.onclick = () => {
       settings.theme = b.dataset.theme; saveSettings();
       const segEl = view.querySelector(".seg");
@@ -1518,6 +1519,11 @@
       view.querySelectorAll(".pv").forEach((x) => x.classList.toggle("on", x.dataset.theme === settings.theme));
     }));
     $("#trSw").onchange = (e) => { settings.translate = e.target.checked; saveSettings(); };
+    $("#lockBtn").onclick = async () => {
+      if (!confirm(t("lockQ"))) return;
+      await fetch("/auth/logout", { method: "POST" }).catch(() => {});
+      location.reload();
+    };
     view.querySelectorAll("[data-accent]").forEach((b) => (b.onclick = () => {
       settings.accent = b.dataset.accent; saveSettings();
       view.querySelectorAll(".sw").forEach((x) => x.classList.toggle("on", x === b));

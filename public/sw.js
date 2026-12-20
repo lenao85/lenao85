@@ -1,5 +1,5 @@
 // Service worker : garde l'appli disponible hors connexion et met en cache les images.
-const VERSION = "v15";
+const VERSION = "v16";
 const SHELL = ["/", "/app.js", "/i18n.js", "/zh.js", "/style.css", "/stores.js", "/manifest.webmanifest", "/icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -17,7 +17,7 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  if (url.pathname.startsWith("/api/")) return; // toujours en direct
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) return; // toujours en direct
   if (url.pathname === "/img") return; // images : cache HTTP du navigateur (30 jours)
   // appli : réseau d'abord (pour avoir les mises à jour), cache si hors ligne
   e.respondWith(
