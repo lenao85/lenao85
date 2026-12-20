@@ -1,6 +1,9 @@
 // Verrou de l'appli par code d'accès, vérifié par le serveur (donc valable sur tous les appareils).
-// Le code n'est PAS dans le dépôt (public) : il est rangé dans le secret Cloudflare ACCESS_CODE.
-// Tant que ce secret n'existe pas, l'appli reste ouverte.
+// Mode sûr : le code est rangé dans le secret Cloudflare ACCESS_CODE (jamais dans le dépôt, qui est public).
+// Mode provisoire (si ce secret n'existe pas) : seules des empreintes du code sont dans wrangler.toml
+//   ACCESS_CODE_HASH = PBKDF2-SHA256(code)  et  SESSION_HASH = SHA-256(jeton de session).
+//   Moins sûr : un code à 4 chiffres se retrouve vite à partir de ces empreintes publiques.
+// Le jeton de session est le même dans les deux modes : passer au secret ne déconnecte personne.
 
 const COOKIE = "yf_auth";
 const MAX_FAILS = 8; // essais ratés autorisés…
@@ -26,12 +29,32 @@ function getCookie(request, name) {
   return m ? m[1] : null;
 }
 
-export const lockEnabled = (env) => Boolean(env.ACCESS_CODE);
+const hashMode = (env) => !env.ACCESS_CODE && Boolean(env.ACCESS_CODE_HASH && env.SESSION_HASH);
+export const lockEnabled = (env) => Boolean(env.ACCESS_CODE) || hashMode(env);
+
+async function sha256Hex(text) {
+  const d = await crypto.subtle.digest("SHA-256", enc.encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function pbkdf2Hex(code) {
+  const k = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode("yupoo-finder-v1"), iterations: 5000 }, k, 256);
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+const sessionToken = (code) => hmacHex(code, "yupoo-finder-session-v1");
 
 export async function isAuthed(request, env) {
   if (!lockEnabled(env)) return true;
   const c = getCookie(request, COOKIE);
-  return Boolean(c) && sameText(c, await tokenFor(env));
+  if (!c) return false;
+  if (hashMode(env)) return sameText(await sha256Hex(c), env.SESSION_HASH);
+  return sameText(c, await tokenFor(env));
+}
+
+async function codeOk(code, env) {
+  if (!code) return false;
+  if (env.ACCESS_CODE) return sameText(code, env.ACCESS_CODE);
+  return sameText(await pbkdf2Hex(code), env.ACCESS_CODE_HASH);
 }
 
 // Compteur d'essais ratés par IP (cache Cloudflare, approximatif mais suffisant)
@@ -59,10 +82,10 @@ export async function handleAuth(request, env, url) {
   if (fails >= MAX_FAILS) return jsonRes({ error: "locked", minutes: LOCK_MIN }, 429);
   const body = await request.json().catch(() => ({}));
   const code = String(body.code || "").trim();
-  if (code && sameText(code, env.ACCESS_CODE)) {
+  if (await codeOk(code, env)) {
     await setFails(ip, 0);
     return jsonRes({ ok: true }, 200, {
-      "set-cookie": `${COOKIE}=${await tokenFor(env)}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`,
+      "set-cookie": `${COOKIE}=${await sessionToken(code)}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax`,
     });
   }
   await setFails(ip, fails + 1);

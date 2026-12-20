@@ -12,3 +12,8 @@ run_worker_first = true
 # IA gratuite de Cloudflare (identification des articles en photo)
 [ai]
 binding = "AI"
+
+# Code d'accès PROVISOIRE (empreintes seulement, jamais le code). Remplacé dès que le secret Cloudflare ACCESS_CODE existe.
+[vars]
+ACCESS_CODE_HASH = "876208115e01d5d7488a10eb562c91223c03ff73a6bfd747c4c139ae778b2410"
+SESSION_HASH = "b198fe5f5a00cdff583779cad5c374bb357aa4cee17ff6caac13cffa457a8f68"
